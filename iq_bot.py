@@ -330,16 +330,16 @@ if time(9, 30) <= ora_attuale_report <= time(10, 00) and not st.session_state.re
 with st.sidebar:
     st.title("⚙️ AI BINARY TRADING")
     
-if not st.session_state.connected:
-    if st.button("🔌 CONNETTI SISTEMA", use_container_width=True, type="primary"):
-        with st.spinner("Ricerca connessione disponibile..."):
-            test_data, source = get_candles("R_50", 60, 5)
-            if test_data:
-                st.session_state.connected = True
-                st.session_state.connection_source = source
-                st.rerun()
-            else:
-                st.error(f"Nessuna sorgente dati disponibile ({source}).")
+    if not st.session_state.connected:
+        if st.button("🔌 CONNETTI SISTEMA", use_container_width=True, type="primary"):
+            with st.spinner("Ricerca connessione disponibile..."):
+                test_data, source = get_candles("R_50", 60, 5)
+                if test_data:
+                    st.session_state.connected = True
+                    st.session_state.connection_source = source
+                    st.rerun()
+                else:
+                    st.error(f"Nessuna sorgente dati disponibile ({source}).")
 
         st.divider()
         st.subheader("👁️ SCANSIONE FOREX")
