@@ -1,4 +1,4 @@
-import streamlit as st
+Come mai non carica i dati? import streamlit as st
 import pandas as pd
 import pandas_ta as ta
 import pytz
@@ -23,9 +23,7 @@ except ImportError:
 TELEGRAM_TOKEN = st.secrets.get("TELEGRAM_TOKEN", "")
 TELEGRAM_CHAT_ID = st.secrets.get("TELEGRAM_CHAT_ID", "")
 DERIV_TOKEN = st.secrets.get("DERIV_TOKEN", "") 
-#DERIV_APP_ID = "71759" 
-DERIV_APP_ID = "1089" 
-
+DERIV_APP_ID = "71759" 
 
 ALL_PAIRS = ["EURUSD", "AUDUSD", "USDCAD", "USDCHF", "USDJPY", "NZDUSD", "EURGBP", "GBPUSD", "EURJPY"]
 
@@ -310,15 +308,15 @@ if time(9, 30) <= ora_attuale_report <= time(10, 00) and not st.session_state.re
 with st.sidebar:
     st.title("⚙️ AI BINARY TRADING")
     
-    if st.button("🔌 CONNETTI SISTEMA", use_container_width=True, type="primary"):
-        with st.spinner("Ricerca connessione disponibile..."):
-            test_data, source = get_candles("R_50", 60, 5)
-            if test_data:
-                st.session_state.connected = True
-                st.session_state.connection_source = source
-                st.rerun()
-            else:
-                st.error(f"Nessuna sorgente dati disponibile — {source}")
+    if not st.session_state.connected:
+        if st.button("🔌 CONNETTI SISTEMA", use_container_width=True, type="primary"):
+            with st.spinner("Ricerca connessione disponibile..."):
+                test_data, source = get_candles("R_50", 60, 1) 
+                if test_data:
+                    st.session_state.connected = True
+                    st.session_state.connection_source = source
+                    st.rerun()
+                else: st.error("Nessuna sorgente dati disponibile.")
     else:
         st.success(f"Connesso a: **DERIV.COM 🔵**")
         if st.button("🔴 DISCONNETTI", use_container_width=True):
