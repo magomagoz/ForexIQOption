@@ -400,17 +400,21 @@ if time(9, 30) <= ora_attuale_report <= time(10, 00) and not st.session_state.re
 with st.sidebar:
     st.title("⚙️ AI BINARY TRADING")
     
-    if not st.session_state.connected:
-        if st.button("🔌 CONNETTI SISTEMA", use_container_width=True, type="primary"):
-            with st.spinner("Ricerca connessione disponibile..."):
-                test_data, source = get_candles("R_50", 60, 1) 
-                if test_data:
-                    st.session_state.connected = True
-                    st.session_state.connection_source = source
-                    st.rerun()
-                else: st.error("Nessuna sorgente dati disponibile.")
+if not st.session_state.connected:
+    if st.button("🔌 CONNETTI SISTEMA", use_container_width=True, type="primary"):
+        with st.spinner("Ricerca connessione disponibile..."):
+            probe_pair = "EURUSD" if ALLTICK_TOKEN else "R_50"
+            test_data, source = get_candles(probe_pair, 60, 5)
+            if test_data:
+                st.session_state.connected = True
+                st.session_state.connection_source = source
+                st.rerun()
+            else:
+                st.error(f"Nessuna sorgente dati disponibile ({source}).")
+                
     else:
-        st.success(f"Connesso a: **DERIV.COM 🔵**")
+        st.success(f"Connesso a: **{st.session_state.connection_source}**")
+        #st.success(f"Connesso a: **DERIV.COM 🔵**")
         if st.button("🔴 DISCONNETTI", use_container_width=True):
             st.session_state.connected = False
             st.session_state.scanner_on = False
