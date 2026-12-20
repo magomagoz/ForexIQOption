@@ -403,15 +403,14 @@ with st.sidebar:
     if not st.session_state.connected:
         if st.button("🔌 CONNETTI SISTEMA", use_container_width=True, type="primary"):
             with st.spinner("Ricerca connessione disponibile..."):
-                probe_pair = "EURUSD" if ALLTICK_TOKEN else "R_50"
+                probe_pair = "EURUSD" if str(ALLTICK_TOKEN).strip() else "R_50"
                 test_data, source = get_candles(probe_pair, 60, 5)
                 if test_data:
                     st.session_state.connected = True
                     st.session_state.connection_source = source
                     st.rerun()
                 else:
-                    st.error(f"Nessuna sorgente dati disponibile ({source}).")
-                
+                    st.error(f"Nessuna sorgente dati disponibile ({source}).")                
     else:
         st.success(f"Connesso a: **{st.session_state.connection_source}**")
         #st.success(f"Connesso a: **DERIV.COM 🔵**")
