@@ -1,4 +1,4 @@
-Come mai non carica i dati? import streamlit as st
+import streamlit as st
 import pandas as pd
 import pandas_ta as ta
 import pytz
