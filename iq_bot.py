@@ -319,12 +319,12 @@ with st.sidebar:
                 st.rerun()
             else:
                 st.error(f"Nessuna sorgente dati disponibile — {source}")
-        else:
-            st.success(f"Connesso a: **DERIV.COM 🔵**")
-            if st.button("🔴 DISCONNETTI", use_container_width=True):
-                st.session_state.connected = False
-                st.session_state.scanner_on = False
-                st.rerun()
+    else:
+        st.success(f"Connesso a: **DERIV.COM 🔵**")
+        if st.button("🔴 DISCONNETTI", use_container_width=True):
+            st.session_state.connected = False
+            st.session_state.scanner_on = False
+            st.rerun()
 
         st.divider()
         st.subheader("👁️ SCANSIONE FOREX")
