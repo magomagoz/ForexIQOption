@@ -25,7 +25,7 @@ TELEGRAM_CHAT_ID = st.secrets.get("TELEGRAM_CHAT_ID", "")
 DERIV_TOKEN = st.secrets.get("DERIV_TOKEN", "") 
 DERIV_APP_ID = "71759" 
 ALLTICK_TOKEN = st.secrets.get("ALLTICK_TOKEN", "")
-ALLTICK_KLINE_URL = "https://alltick.io/"  # Verifica il path esatto nella tua dashboard AllTick
+ALLTICK_KLINE_URL = "https://quote.alltick.io/quote-b-api/kline/"
 
 ALL_PAIRS = ["EURUSD", "AUDUSD", "USDCAD", "USDCHF", "USDJPY", "NZDUSD", "EURGBP", "GBPUSD", "EURJPY"]
 
