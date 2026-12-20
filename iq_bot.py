@@ -51,32 +51,54 @@ def to_deriv_symbol(pair):
 #]
 
 def get_candles(pair, timeframe_sec, count):
-    try:
-        ws = websocket.create_connection(f"wss://ws.binaryws.com/websockets/v3?app_id={DERIV_APP_ID}", timeout=5)
-        req = {
-            "ticks_history": to_deriv_symbol(pair),
-            "end": "latest",
-            "count": count,
-            "style": "candles",
-            "granularity": timeframe_sec
-        }
-        ws.send(json.dumps(req))
-        res = json.loads(ws.recv())
-        ws.close()
-        
-        if 'candles' in res:
-            candles = []
-            for c in res['candles']:
-                dt = datetime.fromtimestamp(c['epoch'], fuso_roma)
-                candles.append({
-                    'time': dt.strftime("%H:%M:%S"), 
-                    'open': c['open'], 'max': c['high'],
-                    'min': c['low'], 'close': c['close']
-                })
-            return candles, "DERIV.COM 🔵"
-        return None, "Dati non disponibili"
-    except Exception as e: 
-        return None, f"Errore: {str(e)}"
+    endpoints = [
+        f"wss://ws.derivws.com/websockets/v3?app_id={DERIV_APP_ID}",
+        f"wss://ws.binaryws.com/websockets/v3?app_id={DERIV_APP_ID}",
+    ]
+    req = {
+        "ticks_history": to_deriv_symbol(pair),
+        "end": "latest",
+        "count": count,
+        "style": "candles",
+        "granularity": timeframe_sec,
+    }
+    last_err = "Dati non disponibili"
+    for url in endpoints:
+        ws = None
+        try:
+            ws = websocket.create_connection(url, timeout=12)
+            if DERIV_TOKEN:
+                ws.send(json.dumps({"authorize": DERIV_TOKEN}))
+                auth_res = json.loads(ws.recv())
+                if "error" in auth_res:
+                    last_err = f"Auth Deriv: {auth_res['error'].get('message', auth_res['error'])}"
+            ws.send(json.dumps(req))
+            res = json.loads(ws.recv())
+            if "error" in res:
+                last_err = f"Deriv API: {res['error'].get('message', res['error'])}"
+                continue
+            if "candles" in res and res["candles"]:
+                candles = []
+                for c in res["candles"]:
+                    dt = datetime.fromtimestamp(c["epoch"], fuso_roma)
+                    candles.append({
+                        "time": dt.strftime("%H:%M:%S"),
+                        "open": c["open"],
+                        "max": c["high"],
+                        "min": c["low"],
+                        "close": c["close"],
+                    })
+                return candles, "DERIV.COM 🔵"
+            last_err = f"Risposta senza candles: {list(res.keys())}"
+        except Exception as e:
+            last_err = f"{type(e).__name__}: {e}"
+        finally:
+            if ws is not None:
+                try:
+                    ws.close()
+                except Exception:
+                    pass
+    return None, last_err
 
 def get_deriv_balance(token):
     try:
@@ -311,18 +333,13 @@ with st.sidebar:
     if not st.session_state.connected:
         if st.button("🔌 CONNETTI SISTEMA", use_container_width=True, type="primary"):
             with st.spinner("Ricerca connessione disponibile..."):
-                test_data, source = get_candles("R_50", 60, 1) 
+                test_data, source = get_candles("R_50", 60, 5)
                 if test_data:
                     st.session_state.connected = True
                     st.session_state.connection_source = source
                     st.rerun()
-                else: st.error("Nessuna sorgente dati disponibile.")
-    else:
-        st.success(f"Connesso a: **DERIV.COM 🔵**")
-        if st.button("🔴 DISCONNETTI", use_container_width=True):
-            st.session_state.connected = False
-            st.session_state.scanner_on = False
-            st.rerun()
+                else:
+                    st.error(f"Nessuna sorgente dati disponibile ({source}).")
 
         st.divider()
         st.subheader("👁️ SCANSIONE FOREX")
