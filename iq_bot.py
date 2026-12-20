@@ -24,6 +24,8 @@ TELEGRAM_TOKEN = st.secrets.get("TELEGRAM_TOKEN", "")
 TELEGRAM_CHAT_ID = st.secrets.get("TELEGRAM_CHAT_ID", "")
 DERIV_TOKEN = st.secrets.get("DERIV_TOKEN", "") 
 DERIV_APP_ID = "71759" 
+ALLTICK_TOKEN = st.secrets.get("ALLTICK_TOKEN", "")
+ALLTICK_KLINE_URL = "https://alltick.io/"  # Verifica il path esatto nella tua dashboard AllTick
 
 ALL_PAIRS = ["EURUSD", "AUDUSD", "USDCAD", "USDCHF", "USDJPY", "NZDUSD", "EURGBP", "GBPUSD", "EURJPY"]
 
@@ -40,6 +42,83 @@ is_weekend_reale = giorno_settimana >= 5
 now_cet = now_roma.time()
 ora_attuale = now_roma.hour
 
+def _alltick_kline_type(timeframe_sec: int) -> int:
+    # Mappa standard dei timeframe in secondi verso il codice kline_type
+    mapping = {
+        60: 1,     # 1m
+        120: 2,    # 2m (se non supportato dal piano, fallback su 1m)
+        180: 3,    # 3m
+        300: 4,    # 5m
+        900: 5,    # 15m
+        1800: 6,   # 30m
+        3600: 7,   # 1h
+    }
+    return mapping.get(int(timeframe_sec), 1)
+
+def get_candles_alltick(pair: str, timeframe_sec: int, count: int):
+    if not ALLTICK_TOKEN:
+        return None, "ALLTICK_TOKEN mancante in st.secrets"
+
+    # Gli indici sintetici R_50 / R_75 / R_100 sono specifici di Deriv
+    if pair.startswith("R_"):
+        return None, "Indice sintetico non supportato da AllTick"
+
+    symbol = pair.replace("frx", "").upper()
+    query_payload = {
+        "trace": f"sentinel_{symbol}_{int(time_module.time())}",
+        "data": {
+            "code": symbol,
+            "kline_type": _alltick_kline_type(timeframe_sec),
+            "kline_timestamp_end": 0,
+            "query_kline_num": int(count),
+            "adjust_type": 0,
+        },
+    }
+
+    try:
+        resp = requests.get(
+            ALLTICK_KLINE_URL,
+            params={"token": ALLTICK_TOKEN, "query": json.dumps(query_payload)},
+            timeout=10,
+        )
+        resp.raise_for_status()
+        payload = resp.json()
+
+        kline_list = (
+            payload.get("data", {}).get("kline_list")
+            or payload.get("data", {}).get("list")
+            or []
+        )
+        if not kline_list:
+            msg = payload.get("msg") or payload.get("message") or "Nessuna candela ricevuta"
+            return None, f"AllTick: {msg}"
+
+        candles = []
+        for c in kline_list:
+            epoch_raw = c.get("timestamp") or c.get("t") or c.get("time")
+            epoch = int(float(epoch_raw))
+            if epoch > 10**12:  # millisecondi -> secondi
+                epoch //= 1000
+            dt = datetime.fromtimestamp(epoch, fuso_roma)
+
+            o = float(c.get("open_price", c.get("open", c.get("o"))))
+            h = float(c.get("high_price", c.get("high", c.get("h"))))
+            l = float(c.get("low_price", c.get("low", c.get("l"))))
+            cl = float(c.get("close_price", c.get("close", c.get("c"))))
+
+            candles.append({
+                "time": dt.strftime("%H:%M:%S"),
+                "open": o,
+                "max": h,
+                "min": l,
+                "close": cl,
+            })
+
+        candles.sort(key=lambda x: x["time"])
+        return candles[-int(count):], "ALLTICK 🟢"
+    except Exception as e:
+        return None, f"Errore AllTick: {type(e).__name__}: {e}"
+        
 def to_deriv_symbol(pair):
     if pair.startswith("R_"): return pair # Se è un indice Deriv, lo lascia così
     return f"frx{pair}" # Se è forex, aggiunge frx
@@ -50,32 +129,45 @@ def to_deriv_symbol(pair):
     #"frxUSDJPY" 
 #]
 
+DATA_PROVIDER = st.session_state.get("data_provider", "AllTick + Deriv")
+
 def get_candles(pair, timeframe_sec, count):
+    if not pair.startswith("R_") and ALLTICK_TOKEN:
+        candles, src = get_candles_alltick(pair, timeframe_sec, count)
+        if candles:
+            return candles, src
+
+    # Fallback su Deriv (o primario per R_50 / R_75 / R_100)
     try:
-        ws = websocket.create_connection(f"wss://ws.binaryws.com/websockets/v3?app_id={DERIV_APP_ID}", timeout=5)
+        ws = websocket.create_connection(
+            f"wss://ws.binaryws.com/websockets/v3?app_id={DERIV_APP_ID}",
+            timeout=8,
+        )
         req = {
             "ticks_history": to_deriv_symbol(pair),
             "end": "latest",
             "count": count,
             "style": "candles",
-            "granularity": timeframe_sec
+            "granularity": timeframe_sec,
         }
         ws.send(json.dumps(req))
         res = json.loads(ws.recv())
         ws.close()
-        
-        if 'candles' in res:
+
+        if "candles" in res:
             candles = []
-            for c in res['candles']:
-                dt = datetime.fromtimestamp(c['epoch'], fuso_roma)
+            for c in res["candles"]:
+                dt = datetime.fromtimestamp(c["epoch"], fuso_roma)
                 candles.append({
-                    'time': dt.strftime("%H:%M:%S"), 
-                    'open': c['open'], 'max': c['high'],
-                    'min': c['low'], 'close': c['close']
+                    "time": dt.strftime("%H:%M:%S"),
+                    "open": c["open"],
+                    "max": c["high"],
+                    "min": c["low"],
+                    "close": c["close"],
                 })
             return candles, "DERIV.COM 🔵"
         return None, "Dati non disponibili"
-    except Exception as e: 
+    except Exception as e:
         return None, f"Errore: {str(e)}"
 
 def get_deriv_balance(token):
