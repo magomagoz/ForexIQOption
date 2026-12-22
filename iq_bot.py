@@ -22,13 +22,7 @@ except ImportError:
 TELEGRAM_TOKEN = st.secrets.get("TELEGRAM_TOKEN", "")
 TELEGRAM_CHAT_ID = st.secrets.get("TELEGRAM_CHAT_ID", "")
 
-OANDA_TOKEN = st.secrets.get("OANDA_TOKEN", "")
-OANDA_ENV = str(st.secrets.get("OANDA_ENV", "practice")).strip().lower()
-OANDA_BASE_URL = (
-    "https://api-fxtrade.oanda.com"
-    if OANDA_ENV == "live"
-    else "https://api-fxpractice.oanda.com"
-)
+TWELVEDATA_API_KEY = st.secrets.get("TWELVEDATA_API_KEY", "")
 
 ALL_PAIRS = ["EURUSD", "AUDUSD", "USDCAD", "USDCHF", "USDJPY", "NZDUSD", "EURGBP", "GBPUSD", "EURJPY"]
 
