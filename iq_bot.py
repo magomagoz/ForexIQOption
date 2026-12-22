@@ -415,6 +415,7 @@ if time(9, 30) <= ora_attuale_report <= time(10, 00) and not st.session_state.re
 # --- 3. SIDEBAR ---
 with st.sidebar:
     st.title("⚙️ AI BINARY TRADING")
+    st.sidebar.caption(f"AllTick token presente: {bool(str(ALLTICK_TOKEN).strip())}")
     
     if not st.session_state.connected:
         if st.button("🔌 CONNETTI SISTEMA", use_container_width=True, type="primary"):
