@@ -25,7 +25,7 @@ TELEGRAM_CHAT_ID = st.secrets.get("TELEGRAM_CHAT_ID", "")
 DERIV_TOKEN = st.secrets.get("DERIV_TOKEN", "") 
 DERIV_APP_ID = "71759" 
 ALLTICK_TOKEN = st.secrets.get("ALLTICK_TOKEN", "")
-ALLTICK_KLINE_URL = "https://quote.alltick.io/quote-b-api/kline/"
+ALLTICK_KLINE_URL = "https://quote.alltick.io/quote-b-api/kline"
 
 ALL_PAIRS = ["EURUSD", "AUDUSD", "USDCAD", "USDCHF", "USDJPY", "NZDUSD", "EURGBP", "GBPUSD", "EURJPY"]
 
@@ -55,8 +55,29 @@ def _alltick_kline_type(timeframe_sec: int) -> int:
     }
     return mapping.get(int(timeframe_sec), 1)
 
+@st.cache_data(ttl=20, show_spinner=False)
+def _fetch_alltick_raw(url: str, token: str, symbol: str, kline_type: int, count: int):
+    query_payload = {
+        "trace": f"sentinel_{symbol}_{int(time_module.time())}",
+        "data": {
+            "code": symbol,
+            "kline_type": kline_type,
+            "kline_timestamp_end": 0,
+            "query_kline_num": int(count),
+            "adjust_type": 0,
+        },
+    }
+    resp = requests.get(
+        url,
+        params={"token": token, "query": json.dumps(query_payload)},
+        timeout=10,
+    )
+    resp.raise_for_status()
+    return resp.json()
+
 def get_candles_alltick(pair: str, timeframe_sec: int, count: int):
-    if not ALLTICK_TOKEN:
+    token_clean = str(ALLTICK_TOKEN).strip()
+    if not token_clean:
         return None, "ALLTICK_TOKEN mancante in st.secrets"
 
     # Gli indici sintetici R_50 / R_75 / R_100 sono specifici di Deriv
@@ -64,25 +85,20 @@ def get_candles_alltick(pair: str, timeframe_sec: int, count: int):
         return None, "Indice sintetico non supportato da AllTick"
 
     symbol = pair.replace("frx", "").upper()
-    query_payload = {
-        "trace": f"sentinel_{symbol}_{int(time_module.time())}",
-        "data": {
-            "code": symbol,
-            "kline_type": _alltick_kline_type(timeframe_sec),
-            "kline_timestamp_end": 0,
-            "query_kline_num": int(count),
-            "adjust_type": 0,
-        },
-    }
+    kline_type = _alltick_kline_type(timeframe_sec)
 
     try:
-        resp = requests.get(
+        payload = _fetch_alltick_raw(
             ALLTICK_KLINE_URL,
-            params={"token": ALLTICK_TOKEN, "query": json.dumps(query_payload)},
-            timeout=10,
+            token_clean,
+            symbol,
+            kline_type,
+            int(count),
         )
-        resp.raise_for_status()
-        payload = resp.json()
+        ret_code = payload.get("ret")
+        if ret_code not in (None, 0, "0"):
+            msg = payload.get("msg") or payload.get("message") or f"ret={ret_code}"
+            return None, f"AllTick API ({ret_code}): {msg}"
 
         kline_list = (
             payload.get("data", {}).get("kline_list")
@@ -132,7 +148,7 @@ def to_deriv_symbol(pair):
 DATA_PROVIDER = st.session_state.get("data_provider", "AllTick + Deriv")
 
 def get_candles(pair, timeframe_sec, count):
-    if not pair.startswith("R_") and ALLTICK_TOKEN:
+    if not pair.startswith("R_") and str(ALLTICK_TOKEN).strip():
         candles, src = get_candles_alltick(pair, timeframe_sec, count)
         if candles:
             return candles, src
@@ -413,7 +429,6 @@ with st.sidebar:
                     st.error(f"Nessuna sorgente dati disponibile ({source}).")                
     else:
         st.success(f"Connesso a: **{st.session_state.connection_source}**")
-        #st.success(f"Connesso a: **DERIV.COM 🔵**")
         if st.button("🔴 DISCONNETTI", use_container_width=True):
             st.session_state.connected = False
             st.session_state.scanner_on = False
@@ -543,7 +558,6 @@ with st.sidebar:
                 if st.button("❌ NO", use_container_width=True):
                     st.session_state.conferma_pulizia = False
                     st.rerun()
-
 
         stress_test = st.toggle("🚀 **STRESS MODE**", value=False)
         if stress_test:
@@ -1197,7 +1211,6 @@ if st.session_state.connected:
         df_chart['cum_180'] = df_chart.get('pnl_180_tmp', pd.Series(dtype=float)).cumsum()
         df_chart['cum_300'] = df_chart.get('pnl_300_tmp', pd.Series(dtype=float)).cumsum()
         
-        # Creiamo un'area con 4 grafici impilati verticalmente, asse X condiviso
         fig_pnl = make_subplots(
             rows=4, cols=1, 
             shared_xaxes=True, 
@@ -1210,20 +1223,17 @@ if st.session_state.connected:
         fig_pnl.add_trace(go.Scatter(x=df_chart['time'], y=df_chart['cum_180'], mode='lines+markers', name='3m (180s)', line=dict(color='#99ff99')), row=3, col=1)
         fig_pnl.add_trace(go.Scatter(x=df_chart['time'], y=df_chart['cum_300'], mode='lines+markers', name='5m (300s)', line=dict(color='#ffcc99')), row=4, col=1)
         
-        # Aggiunta linea orizzontale dello zero su tutti e 4 i grafici
         for i in range(1, 5):
             fig_pnl.add_hline(y=0, line_dash="dash", line_color="white", opacity=0.5, row=i, col=1)
         
-        # Layout generale (Aumentiamo l'altezza totale a 800px per far respirare i 4 grafici)
         fig_pnl.update_layout(
             template="plotly_dark",
             hovermode="x unified",
             height=800,  
             margin=dict(l=0, r=0, t=40, b=0),
-            showlegend=False  # Possiamo nascondere la legenda globale visto che abbiamo i titoli per ogni grafico
+            showlegend=False
         )
         
-        # Assicuriamoci che solo l'ultimo grafico in basso mostri l'etichetta "Orario Segnali"
         fig_pnl.update_yaxes(title_text="P&L (€)", row=1, col=1)
         fig_pnl.update_yaxes(title_text="P&L (€)", row=2, col=1)
         fig_pnl.update_yaxes(title_text="P&L (€)", row=3, col=1)
@@ -1232,11 +1242,8 @@ if st.session_state.connected:
 
         st.plotly_chart(fig_pnl, use_container_width=True)
 
-        # -----------------------------------------------------
-
         rename_map = {'id': '🆔 ID', 'time': '⏰ DATE', 'pair': '💱 PAIR', 'dir': '🚀 SIG', 'price': '💰 PRICE', 'rsi_val': '📈 RSI IN', 'stake': '💶 STAKE', 'params_bb': '↔️ BB', 'params_rsi': '📉 RSI', 'params_ema': '🌊 EMA', 'mercato': '🌍 MKT', 'result': '⏱️ 60s', 'check_120s': '⏱️ 120s', 'check_180s': '⏱️ 180s', 'check_300s': '⏱️ 300s', 'pnl_numeric': '📈 P&L'}
 
-        # Usiamo solo le colonne visibili per la UI (le 'inv_*' non ci sono)
         cols_to_use = ['id', 'time', 'pair', 'dir', 'price', 'rsi_val', 'stake', 'params_bb', 'params_rsi', 'params_ema', 'mercato', 'result', 'check_120s', 'check_180s', 'check_300s', 'pnl_numeric']
         
         df_display = df_filtered.iloc[::-1].copy()[[c for c in cols_to_use if c in df_filtered.columns]].rename(columns=rename_map)
