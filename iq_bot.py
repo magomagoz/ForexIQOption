@@ -422,7 +422,7 @@ with st.sidebar:
             with st.spinner("Ricerca connessione disponibile..."):
                 token_ok = bool(str(ALLTICK_TOKEN).strip())
                 if token_ok:
-                    alltick_data, alltick_err = get_candles_alltick("EURUSD", 60, 5)
+                    alltick_data, alltick_err = get_candles_alltick("USDJPY", 60, 5)
                     if alltick_data:
                         st.session_state.connected = True
                         st.session_state.connection_source = "ALLTICK 🟢"
