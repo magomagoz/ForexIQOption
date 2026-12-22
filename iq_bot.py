@@ -96,18 +96,25 @@ def get_candles_alltick(pair: str, timeframe_sec: int, count: int):
             int(count),
         )
         ret_code = payload.get("ret")
-        if ret_code not in (None, 0, "0"):
+        if ret_code not in (None, 0, "0", 200, "200"):
             msg = payload.get("msg") or payload.get("message") or f"ret={ret_code}"
             return None, f"AllTick API ({ret_code}): {msg}"
 
-        kline_list = (
-            payload.get("data", {}).get("kline_list")
-            or payload.get("data", {}).get("list")
-            or []
-        )
+        data_obj = payload.get("data")
+        if isinstance(data_obj, list):
+            kline_list = data_obj
+        elif isinstance(data_obj, dict):
+            kline_list = (
+                data_obj.get("kline_list")
+                or data_obj.get("list")
+                or data_obj.get("klines")
+                or []
+            )
+        else:
+            kline_list = []
+
         if not kline_list:
-            msg = payload.get("msg") or payload.get("message") or "Nessuna candela ricevuta"
-            return None, f"AllTick: {msg}"
+            return None, f"AllTick (200): payload keys={list(payload.keys())} data={str(data_obj)[:180]}"
 
         candles = []
         for c in kline_list:
