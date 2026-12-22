@@ -419,14 +419,23 @@ with st.sidebar:
     if not st.session_state.connected:
         if st.button("🔌 CONNETTI SISTEMA", use_container_width=True, type="primary"):
             with st.spinner("Ricerca connessione disponibile..."):
-                probe_pair = "EURUSD" if str(ALLTICK_TOKEN).strip() else "R_50"
-                test_data, source = get_candles(probe_pair, 60, 5)
-                if test_data:
-                    st.session_state.connected = True
-                    st.session_state.connection_source = source
-                    st.rerun()
+                token_ok = bool(str(ALLTICK_TOKEN).strip())
+                if token_ok:
+                    alltick_data, alltick_err = get_candles_alltick("EURUSD", 60, 5)
+                    if alltick_data:
+                        st.session_state.connected = True
+                        st.session_state.connection_source = "ALLTICK 🟢"
+                        st.rerun()
+                    else:
+                        st.error(f"AllTick non connesso: {alltick_err}")
                 else:
-                    st.error(f"Nessuna sorgente dati disponibile ({source}).")                
+                    test_data, source = get_candles("R_50", 60, 5)
+                    if test_data:
+                        st.session_state.connected = True
+                        st.session_state.connection_source = source
+                        st.rerun()
+                    else:
+                        st.error(f"Nessuna sorgente dati disponibile ({source}).")                
     else:
         st.success(f"Connesso a: **{st.session_state.connection_source}**")
         if st.button("🔴 DISCONNETTI", use_container_width=True):
