@@ -146,12 +146,6 @@ def to_deriv_symbol(pair):
     if pair.startswith("R_"): return pair # Se è un indice Deriv, lo lascia così
     return f"frx{pair}" # Se è forex, aggiunge frx
 
-#SQUADRA_FOREX = [
-    #"frxEURUSD",
-    #"frxGBPUSD",
-    #"frxUSDJPY" 
-#]
-
 DATA_PROVIDER = st.session_state.get("data_provider", "AllTick + Deriv")
 
 def get_candles(pair, timeframe_sec, count):
@@ -272,7 +266,6 @@ def send_morning_report():
     history = load_journal()
     ieri = (datetime.now(fuso_roma) - timedelta(days=1)).date()
 
-    # Correzione 1: Se non c'è proprio lo storico, invia il messaggio e poi fermati.
     if not history:
         invia_telegram(f"Buongiorno! ☕️ Nessun trade registrato nel sistema ({ieri}).")
         return
@@ -281,7 +274,6 @@ def send_morning_report():
     df['time'] = pd.to_datetime(df['time'])
     df_ieri = df[df['time'].dt.date == ieri]
 
-    # Correzione 2: Se c'è lo storico ma ieri non hai fatto trade, invia questo.
     if df_ieri.empty:
         msg = f"☀️ **MORNING REPORT ({ieri})**\n\nNessun trade effettuato nella giornata di ieri."
     else:
@@ -298,19 +290,14 @@ def send_morning_report():
             f"💰 P&L Totale: `{pnl:.2f}€`\n"
         )
         
-    # L'invio finale che prima mancava in alcuni casi!
     invia_telegram(msg)
 
 def invia_telegram(messaggio):
-    # 1. Sanifichiamo il messaggio: togliamo l'underscore dagli indici Deriv (R_50 diventa R 50)
-    # per evitare che Telegram lo interpreti come un errore di formattazione Markdown.
     msg_sicuro = messaggio.replace("R_", "R ")
     
     url = f"https://api.telegram.org/bot{TELEGRAM_TOKEN}/sendMessage"
     try: 
         response = requests.post(url, data={"chat_id": TELEGRAM_CHAT_ID, "text": msg_sicuro, "parse_mode": "Markdown"}, timeout=5)
-        
-        # 2. Rimuoviamo il "pass" omertoso: se Telegram rifiuta il messaggio, ora lo vedrai a schermo!
         if response.status_code != 200:
             st.error(f"⚠️ Errore Telegram dal Server: {response.text}")
             
@@ -319,8 +306,6 @@ def invia_telegram(messaggio):
 
 def send_telegram_signal(signal_type, pair, price, rsi, trade_id, stake, tipo_mercato): 
     timestamp = datetime.now(fuso_roma).strftime("%H:%M:%S")
-    
-    # Puliamo il nome rimuovendo 'frx' (gli indici Deriv non ce l'hanno)
     nome_asset = pair.replace('frx', '')
     
     message = (
@@ -443,7 +428,7 @@ with st.sidebar:
                         st.session_state.connection_source = source
                         st.rerun()
                     else:
-                        st.error(f"Nessuna sorgente dati disponibile ({source}).")                
+                        st.error(f"Nessuna sorgente dati disponibile ({source}).")
     else:
         st.success(f"Connesso a: **{st.session_state.connection_source}**")
         if st.button("🔴 DISCONNETTI", use_container_width=True):
@@ -471,12 +456,10 @@ with st.sidebar:
             st.success("🚨 **OTC (Sab-Dom)**\n\nParametri Base: RSI 20-80")
             bb_period = 20
             custom_rsi_buy, custom_rsi_sell = 20, 80
-        
         elif is_overlap_time:
             st.warning("⚠️ **LIVE OVERLAP (Lun-Ven)**\n\nParametri Base: RSI 20-80")
             bb_period = 20
             custom_rsi_buy, custom_rsi_sell = 20, 80
-        
         else:
             st.success("🟢 **LIVE (Lun-Ven)**\n\nParametri Base: RSI 20-80")
             bb_period = 20
@@ -493,7 +476,6 @@ with st.sidebar:
         pause_8_1030 = st.toggle("Blocco Londra 08:00-10:30", value=False, help="Blocco mattutino")
         pause_1330_1430 = st.toggle("Blocco pranzo 13:30-14:30", value=False, help="Blocco pranzo")
         pausa_manuale_overlap = st.toggle("Stop EU+USA 14:30-18:00", value=False, help="Spegne lo scanner dalle 14:30 alle 18:00")
-
         use_spread = st.toggle("Applica Filtro Spread", value=False, help="Richiede che il prezzo superi la banda di una % per compensare lo spread")
         
         st.divider()
@@ -510,7 +492,6 @@ with st.sidebar:
 
         # --- 1. Blocco Mattutino (Apertura Londra) ---
         ora_attuale_check = now_roma.time()
-        
         is_mattino_pericoloso = time(8, 0) <= ora_attuale_check <= time(10, 30)
         if pause_8_1030 and is_mattino_pericoloso:
             trading_autorizzato = False
@@ -543,7 +524,7 @@ with st.sidebar:
         
         if st.button("🔔 **TEST AUDIO BUY & TELEGRAM**", use_container_width=True):
             play_trade_sound("buy")
-            invia_telegram("✅ **SENTINEL AI: SYSTEM CHECK**\nBot online e sincronizzato con Deriv 🚀")
+            invia_telegram("✅ **SENTINEL AI: SYSTEM CHECK**\nBot online e sincronizzato 🚀")
             st.toast("Test completato!", icon="📲")
 
         if st.button("☀️ **TEST MORNING REPORT**", use_container_width=True):
@@ -616,34 +597,24 @@ if st.session_state.connected:
     nome_sessione_attiva = ""
     
     if st.session_state.weekend_mode:
-        # Usa direttamente i nomi degli indici di Deriv!
         CURRENT_PAIRS = ["R_50", "R_75", "R_100"] 
         nome_sessione_attiva = "🎯 SESSIONE WEEKEND OTC - TRADE SU DERIV"
     else:
-        # 1. Asiatica (Dalle 23:00 di sera fino alle 08:00 del mattino)
         if ora_attuale_time >= time(23, 0) or ora_attuale_time < time(8, 0):
             CURRENT_PAIRS = ["EURUSD", "GBPUSD", "USDCHF", "USDCAD"]
             nome_sessione_attiva = "🐌 SESSIONE ASIATICA"
-            
         elif time(8, 0) <= ora_attuale_time < time(10, 30):
             CURRENT_PAIRS = ["AUDUSD", "NZDUSD", "USDJPY"]
             nome_sessione_attiva = "🇪🇺 EUROPA - MATTINA PERICOLOSA"
-
-        # 2. Europea/Mattino (Dalle 08:00 alle 13:30)
         elif time(10, 30) <= ora_attuale_time < time(13, 30):
             CURRENT_PAIRS = ["AUDUSD", "NZDUSD", "USDJPY"]
             nome_sessione_attiva = "🇪🇺 SESSIONE EUROPEA"
-
         elif time(13, 30) <= ora_attuale_time < time(14, 30):
             CURRENT_PAIRS = ["AUDUSD", "NZDUSD", "USDJPY"]
             nome_sessione_attiva = "🇪🇺 EUROPA - PAUSA PRANZO"
-        
-        # 3. Overlap / Fase Calda (Dalle 13:30 alle 18:00)
         elif time(14, 30) <= ora_attuale_time < time(18, 0):
-            CURRENT_PAIRS = ["EURUSD", "USDCAD"] # Verranno bloccate dallo Stop Sicurezza se attivato
+            CURRENT_PAIRS = ["EURUSD", "USDCAD"]
             nome_sessione_attiva = "🔥 OVERLAP EU+USA (LIVE)"
-            
-        # 4. Serale Americana (Dalle 18:00 alle 23:00)
         else:
             CURRENT_PAIRS = ["EURJPY", "EURGBP", "EURUSD"]
             nome_sessione_attiva = "🇺🇸 SESSIONE SERALE USA"
@@ -655,7 +626,6 @@ if st.session_state.connected:
         try: st.image(Image.open("banner11.png"), use_container_width=True, caption="MODALITÀ WEEKEND ATTIVA 🔴 TRADE SU DERIV")
         except: st.warning("Immagine banner11.png non trovata.")
     else:
-        # Recupero lo stato della domenica per la stampa grafica
         is_domenica = (now_roma.weekday() == 6)
         is_domenica_sera = st.session_state.weekend_mode and is_domenica
         
@@ -678,12 +648,9 @@ if st.session_state.connected:
             st.success(f"SISTEMA LIVE ATTIVO 🔥 | {nome_sessione_attiva}", icon="📡")
 
     if st.session_state.scanner_on:
-        
-        # --- NUOVO: BATTITO CARDIACO ORARIO SU TELEGRAM (SEMPRE ATTIVO) ---
+        # --- BATTITO CARDIACO ORARIO SU TELEGRAM ---
         if st.session_state.last_status_hour != ora_attuale:
-            
             sezione_stato = "🟢 *ATTIVO*" if trading_autorizzato else f"🛑 *IN PAUSA*\n⚠️ Motivo: {motivo_blocco}"
-            
             stato_msg = (
                 f"⏱️ *SENTINEL AI: STATUS UPDATE*\n"
                 f"Stato Scanner: {sezione_stato}\n\n"
@@ -703,14 +670,20 @@ if st.session_state.connected:
         for i, pair in enumerate(CURRENT_PAIRS):
             with cols[i]: st.code(f"{icons.get(pair, '🔍')} {pair}")
 
+        scanner_ok = []
+        scanner_skip = []
+
         for pair in CURRENT_PAIRS:
             if not trading_autorizzato:
                 continue
                 
             try:
                 candles, source = get_candles(pair, timeframe, 400) 
-                if not candles or len(candles) < 20: continue
+                if not candles or len(candles) < 20:
+                    scanner_skip.append(f"{pair} ({source})")
+                    continue
                 
+                scanner_ok.append(f"{pair} [{source}]")
                 df = pd.DataFrame(candles)
 
                 if st.session_state.weekend_mode and not stress_test:
@@ -726,22 +699,18 @@ if st.session_state.connected:
                 if use_ema:
                     df['EMA'] = ta.ema(df['close'], length=ema_period)
 
-                if bb is None or bb.empty: continue
+                if bb is None or bb.empty:
+                    scanner_skip.append(f"{pair} (BB vuote)")
+                    continue
 
                 price = df['close'].iloc[-1] 
-                
                 curr_rsi = df['RSI'].iloc[-2]
                 curr_bb_low = float(bb.filter(like='BBL').iloc[-2].iloc[0])
                 curr_bb_mid = float(bb.filter(like='BBM').iloc[-2].iloc[0]) 
                 curr_bb_up = float(bb.filter(like='BBU').iloc[-2].iloc[0])
-
                 chiusura_prec = df['close'].iloc[-2]
 
-                if use_spread:
-                    spread_val = 0.00025 if st.session_state.weekend_mode else 0.00025
-                else:
-                    spread_val = 0.0
-                
+                spread_val = 0.00025 if use_spread else 0.0
                 target_bb_low = curr_bb_low * (1 - spread_val)
                 target_bb_up = curr_bb_up * (1 + spread_val)   
                 
@@ -757,7 +726,6 @@ if st.session_state.connected:
                 
                 cond_rsi_buy = (curr_rsi < r_buy) if use_rsi else True
                 cond_bb_buy = (chiusura_prec <= target_bb_low) if use_bb else True
-                
                 cond_rsi_sell = (curr_rsi > r_sell) if use_rsi else True
                 cond_bb_sell = (chiusura_prec >= target_bb_up) if use_bb else True
 
@@ -783,7 +751,6 @@ if st.session_state.connected:
                     tipo_mercato = "OTC" if st.session_state.weekend_mode else "LIVE"
                     
                     st.session_state.last_trade_time = current_time
-                
                     st.session_state.active_trades[pair] = {
                         'id': t_id, 'entry_price': float(price), 'entry_time': current_time, 
                         'direction': direction, 'stake_num': float(st.session_state.stake)
@@ -798,25 +765,25 @@ if st.session_state.connected:
                         'params_rsi': f"{r_buy}/{r_sell}" if use_rsi else "OFF",
                         'params_ema': f"{ema_period}" if use_ema else "OFF", 
                         'mercato': tipo_mercato, 'result': "⏳ In corso...",
-                        'check_120s': "-",
-                        'check_180s': "-", 
-                        'check_300s': "-", 
-                        'inv_60s': "-",     
-                        'inv_120s': "-",    
-                        'inv_180s': "-",    
-                        'inv_300s': "-",    
+                        'check_120s': "-", 'check_180s': "-", 'check_300s': "-", 
+                        'inv_60s': "-", 'inv_120s': "-", 'inv_180s': "-", 'inv_300s': "-",    
                         'pnl_numeric': 0.0
                     })
 
                     save_journal(st.session_state.signal_history)
                     send_telegram_signal(direction, pair, price, curr_rsi, t_id, st.session_state.stake, tipo_mercato)
-                    
                     play_trade_sound(direction.lower())
                     st.session_state.new_signal_alert = {"dir": direction, "pair": pair}
                     st.rerun() 
 
             except Exception as e:
+                scanner_skip.append(f"{pair} (err: {type(e).__name__})")
                 continue
+
+        if scanner_ok:
+            st.caption("✅ Attive: " + " | ".join(scanner_ok))
+        if scanner_skip:
+            st.caption("⚠️ Saltate: " + " | ".join(scanner_skip))
     
     # --- 5. ANALISI TECNICA GRAFICA ---
     st.divider()
@@ -828,10 +795,11 @@ if st.session_state.connected:
     try:
         candles_ta, src_ta = get_candles(pair_display, timeframe, 400)
             
-        if candles_ta:
+        if not candles_ta:
+            st.warning(f"Nessuna candela per {pair_display}: {src_ta}")
+        else:
             st.caption(f"Sorgente dati attuale: **{src_ta}**")
             df_raw = pd.DataFrame(candles_ta)
-
             df_raw['RSI'] = ta.rsi(df_raw['close'], length=7)
 
             if st.session_state.weekend_mode and not stress_test:
@@ -845,16 +813,11 @@ if st.session_state.connected:
             
             if bb_ta is not None and not bb_ta.empty:
                 bb_ta.columns = ['BBL', 'BBM', 'BBU', 'BBB', 'BBP'] 
-                
                 if use_ema:
                     df_raw['EMA'] = ta.ema(df_raw['close'], length=ema_period)
                 
                 df_final = pd.concat([df_raw, bb_ta[['BBL', 'BBM', 'BBU']]], axis=1).tail(100)
-
-                if use_spread:
-                    spread_val_graf = 0.00025 if st.session_state.weekend_mode else 0.00025
-                else:
-                    spread_val_graf = 0.0
+                spread_val_graf = 0.00025 if use_spread else 0.0
 
                 df_final['buy_sig'] = float('nan')
                 df_final['sell_sig'] = float('nan')
@@ -892,39 +855,42 @@ if st.session_state.connected:
 
         st.write("---")
         st.subheader("📊 Analisi Performance (1m)")
-        n_buy, n_sell = df_final['buy_sig'].notnull().sum(), df_final['sell_sig'].notnull().sum()
-        totale_segnali = n_buy + n_sell
+        if not df_final.empty and 'buy_sig' in df_final.columns and 'sell_sig' in df_final.columns:
+            n_buy, n_sell = df_final['buy_sig'].notnull().sum(), df_final['sell_sig'].notnull().sum()
+            totale_segnali = n_buy + n_sell
 
-        if st.button("🔍 **VERIFICA ESITO (60s)**", use_container_width=True, type="primary"):
-            wins_buy, wins_sell = 0, 0
-            for i in range(len(df_final) - 1):
-                if pd.notnull(df_final['buy_sig'].iloc[i]) and df_final['close'].iloc[i+1] > df_final['close'].iloc[i]: wins_buy += 1
-                if pd.notnull(df_final['sell_sig'].iloc[i]) and df_final['close'].iloc[i+1] < df_final['close'].iloc[i]: wins_sell += 1
+            if st.button("🔍 **VERIFICA ESITO (60s)**", use_container_width=True, type="primary"):
+                wins_buy, wins_sell = 0, 0
+                for i in range(len(df_final) - 1):
+                    if pd.notnull(df_final['buy_sig'].iloc[i]) and df_final['close'].iloc[i+1] > df_final['close'].iloc[i]: wins_buy += 1
+                    if pd.notnull(df_final['sell_sig'].iloc[i]) and df_final['close'].iloc[i+1] < df_final['close'].iloc[i]: wins_sell += 1
 
-            tot_vinti = wins_buy + wins_sell
-            tot_persi = totale_segnali - tot_vinti
-            accuracy = (tot_vinti / totale_segnali * 100) if totale_segnali > 0 else 0
-            bilancio_netto = (tot_vinti * (st.session_state.stake * 0.75)) - (tot_persi * st.session_state.stake)
+                tot_vinti = wins_buy + wins_sell
+                tot_persi = totale_segnali - tot_vinti
+                accuracy = (tot_vinti / totale_segnali * 100) if totale_segnali > 0 else 0
+                bilancio_netto = (tot_vinti * (st.session_state.stake * 0.75)) - (tot_persi * st.session_state.stake)
 
-            c1, c2, c3 = st.columns(3)
-            c1.metric("🟢 BUY VINCENTI", f"{wins_buy} / {n_buy}")
-            c2.metric("🔴 SELL VINCENTI", f"{wins_sell} / {n_sell}")
-            c3.metric("🎯 ACCURACY", f"{accuracy:.1f}%")
-            colore_box = "green" if bilancio_netto > 0 else "red"
-            st.markdown(f"""
-            <div style="padding:20px; border-radius:10px; border: 2px solid {colore_box}; background-color: rgba(0,0,0,0.1);">
-                <h3 style="margin-top:0;">💰 Risultato Economico Stimato</h3>
-                <p>Segnali Totali: <b>{totale_segnali}</b> (Vinti: <span style="color:#00ff88;">{tot_vinti}</span> | Persi: <span style="color:#ff3333;">{tot_persi}</span>)</p>
-                <h2 style="color:{colore_box}; margin-bottom:0;">Profitto Netto: {bilancio_netto:.2f} €</h2>
-                <small>Basato su investimento di {st.session_state.stake}€ e payout 75% medio</small>
-            </div>
-            """, unsafe_allow_html=True)
+                c1, c2, c3 = st.columns(3)
+                c1.metric("🟢 BUY VINCENTI", f"{wins_buy} / {n_buy}")
+                c2.metric("🔴 SELL VINCENTI", f"{wins_sell} / {n_sell}")
+                c3.metric("🎯 ACCURACY", f"{accuracy:.1f}%")
+                colore_box = "green" if bilancio_netto > 0 else "red"
+                st.markdown(f"""
+                <div style="padding:20px; border-radius:10px; border: 2px solid {colore_box}; background-color: rgba(0,0,0,0.1);">
+                    <h3 style="margin-top:0;">💰 Risultato Economico Stimato</h3>
+                    <p>Segnali Totali: <b>{totale_segnali}</b> (Vinti: <span style="color:#00ff88;">{tot_vinti}</span> | Persi: <span style="color:#ff3333;">{tot_persi}</span>)</p>
+                    <h2 style="color:{colore_box}; margin-bottom:0;">Profitto Netto: {bilancio_netto:.2f} €</h2>
+                    <small>Basato su investimento di {st.session_state.stake}€ e payout 75% medio</small>
+                </div>
+                """, unsafe_allow_html=True)
+            else:
+                st.info("Scegli la coppia di valute e verifica il risultato")
         else:
-            st.info("Scegli la coppia di valute e verifica il risultato")
+            st.info("Nessun dato grafico disponibile per questo asset (verifica copertura piano AllTick o fallback Deriv).")
     except Exception as e:
         st.error(f"Errore grafico: {e}")
     
-    # --- 6. VERIFICA ESITI TRADE CON DERIV ---
+    # --- 6. VERIFICA ESITI TRADE ---
     current_ts = time_module.time() 
     trades_pendenti = list(st.session_state.active_trades.items())
 
@@ -945,13 +911,11 @@ if st.session_state.connected:
                     exit_180 = res[-4]['close']
                     exit_300 = res[-2]['close']
                     
-                    # Logica Strategia Originale
                     win_60 = (exit_60 > entry_price) if dir_trade == "BUY" else (exit_60 < entry_price)
                     win_120 = (exit_120 > entry_price) if dir_trade == "BUY" else (exit_120 < entry_price)
                     win_180 = (exit_180 > entry_price) if dir_trade == "BUY" else (exit_180 < entry_price)
                     win_300 = (exit_300 > entry_price) if dir_trade == "BUY" else (exit_300 < entry_price)
 
-                    # Logica Strategia Inversa
                     win_60_inv = (exit_60 < entry_price) if dir_trade == "BUY" else (exit_60 > entry_price)
                     win_120_inv = (exit_120 < entry_price) if dir_trade == "BUY" else (exit_120 > entry_price)
                     win_180_inv = (exit_180 < entry_price) if dir_trade == "BUY" else (exit_180 > entry_price)
@@ -971,17 +935,14 @@ if st.session_state.connected:
                             s['check_120s'] = f"{'✅' if win_120 else '❌'} {'WIN' if win_120 else 'LOSS'}"
                             s['check_180s'] = f"{'✅' if win_180 else '❌'} {'WIN' if win_180 else 'LOSS'}"
                             s['check_300s'] = f"{'✅' if win_300 else '❌'} {'WIN' if win_300 else 'LOSS'}"
-                            
                             s['inv_60s'] = "WIN" if win_60_inv else "LOSS"
                             s['inv_120s'] = "WIN" if win_120_inv else "LOSS"
                             s['inv_180s'] = "WIN" if win_180_inv else "LOSS"
                             s['inv_300s'] = "WIN" if win_300_inv else "LOSS"
-
                             s['pnl_numeric'] = float(profit)
                             
                             rsi_ingresso = s.get('rsi_val', 'N/D')
                             st.session_state.session_pnl += profit
-
                             save_journal(st.session_state.signal_history)
 
                             esito_120s = f"{'✅' if win_120 else '❌'}"
@@ -1056,7 +1017,6 @@ if st.session_state.connected:
                             invia_telegram(msg)
 
                             if res_status == "WIN": play_trade_sound("win")
-                            
                             if pair in st.session_state.active_trades:
                                 del st.session_state.active_trades[pair]
                 else:
@@ -1215,8 +1175,6 @@ if st.session_state.connected:
     g4.metric("🏆 Top Asset 300s", best_pairs_str_300)
 
     if not df_filtered.empty:
-        
-        # --- NUOVO: GRAFICO EQUITY CURVE (P&L CUMULATIVO) SEPARATO ---
         st.markdown("### 📈 Andamento P&L Cumulativo (Scadenze Separate)")
         
         df_chart = df_filtered.copy()
@@ -1260,11 +1218,9 @@ if st.session_state.connected:
         st.plotly_chart(fig_pnl, use_container_width=True)
 
         rename_map = {'id': '🆔 ID', 'time': '⏰ DATE', 'pair': '💱 PAIR', 'dir': '🚀 SIG', 'price': '💰 PRICE', 'rsi_val': '📈 RSI IN', 'stake': '💶 STAKE', 'params_bb': '↔️ BB', 'params_rsi': '📉 RSI', 'params_ema': '🌊 EMA', 'mercato': '🌍 MKT', 'result': '⏱️ 60s', 'check_120s': '⏱️ 120s', 'check_180s': '⏱️ 180s', 'check_300s': '⏱️ 300s', 'pnl_numeric': '📈 P&L'}
-
         cols_to_use = ['id', 'time', 'pair', 'dir', 'price', 'rsi_val', 'stake', 'params_bb', 'params_rsi', 'params_ema', 'mercato', 'result', 'check_120s', 'check_180s', 'check_300s', 'pnl_numeric']
         
         df_display = df_filtered.iloc[::-1].copy()[[c for c in cols_to_use if c in df_filtered.columns]].rename(columns=rename_map)
-        
         df_display['📈 P&L'] = df_display['📈 P&L'].apply(lambda x: f"{x:.1f}€" if x % 1 != 0 else f"{x:.1f}€")
         try:
             colonne_esito = [c for c in ['🎯 60s', '⏱️ 120s', '⏱️ 180s', '⏱️ 300s'] if c in df_display.columns]
