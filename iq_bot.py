@@ -11,18 +11,12 @@ import json
 import os
 from datetime import datetime, time, timedelta
 
-# Importazione MT5 sicura
-try:
-    import MetaTrader5 as mt5
-    MT5_AVAILABLE = True
-except ImportError:
-    MT5_AVAILABLE = False
-
-# --- 1. CONFIGURAZIONI, TELEGRAM E OANDA ---
+# --- 1. CONFIGURAZIONI, TELEGRAM E TWELVE DATA ---
 TELEGRAM_TOKEN = st.secrets.get("TELEGRAM_TOKEN", "")
 TELEGRAM_CHAT_ID = st.secrets.get("TELEGRAM_CHAT_ID", "")
 
 TWELVEDATA_API_KEY = st.secrets.get("TWELVEDATA_API_KEY", "")
+TWELVEDATA_URL = "https://api.twelvedata.com/time_series"
 
 ALL_PAIRS = ["EURUSD", "AUDUSD", "USDCAD", "USDCHF", "USDJPY", "NZDUSD", "EURGBP", "GBPUSD", "EURJPY"]
 
@@ -39,83 +33,81 @@ is_weekend_reale = giorno_settimana >= 5
 now_cet = now_roma.time()
 ora_attuale = now_roma.hour
 
-def _to_oanda_instrument(pair: str) -> str:
-    clean = pair.replace("frx", "").replace("_", "").upper()
-    return f"{clean[:3]}_{clean[3:]}" if len(clean) == 6 else clean
+def _to_twelvedata_symbol(pair: str) -> str:
+    clean = pair.replace("frx", "").replace("/", "").replace("_", "").upper()
+    return f"{clean[:3]}/{clean[3:]}" if len(clean) == 6 else clean
 
-def _to_oanda_granularity(timeframe_sec: int) -> str:
+def _to_twelvedata_interval(timeframe_sec: int) -> str:
     mapping = {
-        60: "M1",
-        120: "M2",
-        180: "M3",
-        300: "M5",
-        900: "M15",
-        1800: "M30",
-        3600: "H1",
+        60: "1min",
+        120: "1min",   # fallback sicuro se 2min non è abilitato sul piano
+        180: "5min",
+        300: "5min",
+        900: "15min",
+        1800: "30min",
+        3600: "1h",
     }
-    return mapping.get(int(timeframe_sec), "M1")
+    return mapping.get(int(timeframe_sec), "1min")
 
-@st.cache_data(ttl=20, show_spinner=False)
-def _fetch_oanda_candles_raw(base_url: str, token: str, instrument: str, granularity: str, count: int):
-    url = f"{base_url}/v3/instruments/{instrument}/candles"
-    headers = {"Authorization": f"Bearer {token}"}
+@st.cache_data(ttl=120, show_spinner=False)
+def _fetch_twelvedata_raw(api_key: str, symbol: str, interval: str, outputsize: int):
     params = {
-        "granularity": granularity,
-        "count": min(int(count), 5000),
-        "price": "M",
+        "symbol": symbol,
+        "interval": interval,
+        "outputsize": min(max(int(outputsize), 5), 5000),
+        "apikey": api_key,
     }
-    resp = requests.get(url, headers=headers, params=params, timeout=10)
+    resp = requests.get(TWELVEDATA_URL, params=params, timeout=10)
     resp.raise_for_status()
     return resp.json()
 
-def get_candles_oanda(pair: str, timeframe_sec: int, count: int):
-    token_clean = str(OANDA_TOKEN).strip()
-    if not token_clean:
-        return None, "OANDA_TOKEN mancante in st.secrets"
+def get_candles_twelvedata(pair: str, timeframe_sec: int, count: int):
+    key_clean = str(TWELVEDATA_API_KEY).strip()
+    if not key_clean:
+        return None, "TWELVEDATA_API_KEY mancante in st.secrets"
 
     if pair.startswith("R_"):
-        return None, "Indice sintetico non supportato da OANDA"
+        return None, "Indice sintetico non supportato da Twelve Data"
 
-    instrument = _to_oanda_instrument(pair)
-    granularity = _to_oanda_granularity(timeframe_sec)
+    symbol = _to_twelvedata_symbol(pair)
+    interval = _to_twelvedata_interval(timeframe_sec)
 
     try:
-        payload = _fetch_oanda_candles_raw(
-            OANDA_BASE_URL, token_clean, instrument, granularity, int(count)
-        )
-        raw_candles = payload.get("candles") or []
-        if not raw_candles:
-            return None, f"OANDA: nessuna candela per {instrument}"
+        payload = _fetch_twelvedata_raw(key_clean, symbol, interval, int(count))
+        if isinstance(payload, dict) and payload.get("status") == "error":
+            code = payload.get("code", "ERR")
+            msg = payload.get("message", "Errore Twelve Data")
+            return None, f"Twelve Data ({code}): {msg}"
+
+        values = payload.get("values") or []
+        if not values:
+            return None, f"Twelve Data: nessuna candela per {symbol}"
 
         candles = []
-        for c in raw_candles:
-            if c.get("complete") is False and len(raw_candles) > 1:
-                continue
-            mid = c.get("mid") or {}
-            if not mid:
-                continue
-            ts = c.get("time", "")
-            dt = datetime.fromisoformat(ts.replace("Z", "+00:00")).astimezone(fuso_roma)
+        for c in values:
+            dt_str = c.get("datetime", "")
+            try:
+                dt = datetime.strptime(dt_str, "%Y-%m-%d %H:%M:%S").replace(tzinfo=pytz.UTC).astimezone(fuso_roma)
+            except ValueError:
+                dt = now_roma
             candles.append({
                 "time": dt.strftime("%H:%M:%S"),
-                "open": float(mid["o"]),
-                "max": float(mid["h"]),
-                "min": float(mid["l"]),
-                "close": float(mid["c"]),
+                "open": float(c["open"]),
+                "max": float(c["high"]),
+                "min": float(c["low"]),
+                "close": float(c["close"]),
             })
 
-        if not candles:
-            return None, f"OANDA: candele incomplete per {instrument}"
-
-        return candles[-int(count):], f"OANDA ({OANDA_ENV.upper()}) 🟢"
+        candles.reverse()  # Twelve Data restituisce dal più recente al più vecchio
+        return candles[-int(count):], f"TWELVEDATA ({interval}) 🟢"
     except requests.HTTPError as e:
         code = e.response.status_code if e.response is not None else "?"
-        return None, f"Errore OANDA HTTP {code}"
+        return None, f"Errore Twelve Data HTTP {code}"
     except Exception as e:
-        return None, f"Errore OANDA: {type(e).__name__}: {e}"
+        return None, f"Errore Twelve Data: {type(e).__name__}: {e}"
 
 def get_candles(pair, timeframe_sec, count):
-    return get_candles_oanda(pair, timeframe_sec, count)
+    return get_candles_twelvedata(pair, timeframe_sec, count)
 
 def check_consecutive_candles(df, count=3):
     if len(df) < count: return False
@@ -319,18 +311,18 @@ if time(9, 30) <= ora_attuale_report <= time(10, 00) and not st.session_state.re
 # --- 3. SIDEBAR ---
 with st.sidebar:
     st.title("⚙️ AI BINARY TRADING")
-    st.caption(f"OANDA token presente: {bool(str(OANDA_TOKEN).strip())} ({OANDA_ENV})")
+    st.caption(f"Twelve Data key presente: {bool(str(TWELVEDATA_API_KEY).strip())}")
 
     if not st.session_state.connected:
         if st.button("🔌 CONNETTI SISTEMA", use_container_width=True, type="primary"):
-            with st.spinner("Verifica connessione OANDA..."):
-                oanda_data, oanda_err = get_candles_oanda("EURUSD", 60, 5)
-                if oanda_data:
+            with st.spinner("Verifica connessione Twelve Data..."):
+                td_data, td_err = get_candles_twelvedata("EURUSD", 60, 5)
+                if td_data:
                     st.session_state.connected = True
-                    st.session_state.connection_source = f"OANDA ({OANDA_ENV.upper()}) 🟢"
+                    st.session_state.connection_source = "TWELVEDATA 🟢"
                     st.rerun()
                 else:
-                    st.error(f"OANDA non connesso: {oanda_err}")
+                    st.error(f"Twelve Data non connesso: {td_err}")
     else:
         st.success(f"Connesso a: **{st.session_state.connection_source}**")
         if st.button("🔴 DISCONNETTI", use_container_width=True):
@@ -424,7 +416,7 @@ with st.sidebar:
 
         if st.button("🔔 **TEST AUDIO BUY & TELEGRAM**", use_container_width=True):
             play_trade_sound("buy")
-            invia_telegram("✅ **SENTINEL AI: SYSTEM CHECK**\nBot online e sincronizzato con OANDA 🚀")
+            invia_telegram("✅ **SENTINEL AI: SYSTEM CHECK**\nBot online e sincronizzato con Twelve Data 🚀")
             st.toast("Test completato!", icon="📲")
 
         if st.button("☀️ **TEST MORNING REPORT**", use_container_width=True):
@@ -522,7 +514,7 @@ if st.session_state.connected:
 
     if st.session_state.weekend_mode or is_weekend_reale:
         try: st.image(Image.open("banner11.png"), use_container_width=True, caption="MODALITÀ WEEKEND - MERCATI FOREX CHIUSI")
-        except: st.warning("Mercati Forex chiusi nel weekend (nessun indice OTC attivo su OANDA).")
+        except: st.warning("Mercati Forex chiusi nel weekend.")
     else:
         is_domenica = (now_roma.weekday() == 6)
         is_domenica_sera = st.session_state.weekend_mode and is_domenica
@@ -539,7 +531,7 @@ if st.session_state.connected:
         if not trading_autorizzato:
             st.error(motivo_blocco)
         elif st.session_state.weekend_mode:
-            st.warning("Mercati Forex chiusi nel weekend: lo scanner OANDA non riceverà candele live.")
+            st.warning("Mercati Forex chiusi nel weekend: lo scanner non riceverà candele live.")
         elif is_overlap_time:
             st.warning(f"⚠️ {nome_sessione_attiva} - In funzione con filtri di sicurezza 🔥")
         else:
@@ -783,7 +775,7 @@ if st.session_state.connected:
             else:
                 st.info("Scegli la coppia di valute e verifica il risultato")
         else:
-            st.info("Nessun dato grafico disponibile per questo asset (verifica copertura OANDA o orario di mercato).")
+            st.info("Nessun dato grafico disponibile per questo asset (verifica limiti piano Twelve Data o orario di mercato).")
     except Exception as e:
         st.error(f"Errore grafico: {e}")
 
